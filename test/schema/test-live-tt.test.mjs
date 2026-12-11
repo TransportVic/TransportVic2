@@ -208,6 +208,41 @@ describe('The LiveTimetable class', () => {
     expect(timetable.forming).to.equal('1999')
   })
 
+  it('Should move the scheduled arrival with the departure when a stored stop is retimed', () => {
+    // Round trip through the database first: a stored trip always carries an explicit
+    // arrival, which used to stay put while the departure moved (X199, 12/12/26)
+    let timetable = LiveTimetable.fromDatabase(clone(LiveTimetable.fromDatabase(mdd1000).toDatabase()))
+    let stop = timetable.stops[1]
+    let oldDeparture = stop.scheduledDepartureTime
+    expect(stop.arrivalTime).to.equal(stop.departureTime)
+
+    timetable.updateStopByName(stop.stopName, {
+      scheduledDepartureTime: stop.scheduledDepartureTime.add(3, 'minutes').toISOString()
+    })
+
+    let retimed = timetable.stops[1]
+    expect(retimed.scheduledDepartureTime.diff(oldDeparture, 'minutes')).to.equal(3)
+    expect(retimed.arrivalTime).to.equal(retimed.departureTime)
+    expect(timetable.toDatabase().stopTimings[1].arrivalTimeMinutes).to.equal(timetable.toDatabase().stopTimings[1].departureTimeMinutes)
+  })
+
+  it('Should keep a real dwell when a stop with distinct arrival and departure is retimed', () => {
+    let data = clone(LiveTimetable.fromDatabase(mdd1000).toDatabase())
+    let stopData = data.stopTimings[1]
+    stopData.scheduledArrivalTime = new Date(+new Date(stopData.scheduledDepartureTime) - 2 * 60 * 1000).toISOString()
+    let timetable = LiveTimetable.fromDatabase(data)
+    let stop = timetable.stops[1]
+    let oldArrival = stop.scheduledArrivalTime
+
+    timetable.updateStopByName(stop.stopName, {
+      scheduledDepartureTime: stop.scheduledDepartureTime.add(3, 'minutes').toISOString()
+    })
+
+    let retimed = timetable.stops[1]
+    expect(retimed.scheduledDepartureTime.diff(retimed.scheduledArrivalTime, 'minutes')).to.equal(2)
+    expect(retimed.scheduledArrivalTime.diff(oldArrival, 'minutes')).to.equal(3)
+  })
+
   it('Should handle a stop being served multiple times', () => {
     let timetable = LiveTimetable.fromDatabase(ccl0735)
 
