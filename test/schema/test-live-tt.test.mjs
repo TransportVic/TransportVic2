@@ -243,6 +243,37 @@ describe('The LiveTimetable class', () => {
     expect(retimed.scheduledArrivalTime.diff(oldArrival, 'minutes')).to.equal(3)
   })
 
+  it('Should use the arrival given by the update instead of moving the old one', () => {
+    let timetable = LiveTimetable.fromDatabase(clone(LiveTimetable.fromDatabase(mdd1000).toDatabase()))
+    let stop = timetable.stops[1]
+    let oldDeparture = stop.scheduledDepartureTime
+
+    timetable.updateStopByName(stop.stopName, {
+      scheduledArrivalTime: oldDeparture.clone().add(1, 'minutes').toISOString(),
+      scheduledDepartureTime: oldDeparture.clone().add(3, 'minutes').toISOString()
+    })
+
+    let retimed = timetable.stops[1]
+    expect(retimed.scheduledArrivalTime.diff(oldDeparture, 'minutes')).to.equal(1)
+    expect(retimed.scheduledDepartureTime.diff(oldDeparture, 'minutes')).to.equal(3)
+  })
+
+  it('Should take a new arrival from the update when the departure is unchanged', () => {
+    let timetable = LiveTimetable.fromDatabase(clone(LiveTimetable.fromDatabase(mdd1000).toDatabase()))
+    let stop = timetable.stops[1]
+    let oldDeparture = stop.scheduledDepartureTime
+
+    timetable.updateStopByName(stop.stopName, {
+      scheduledArrivalTime: oldDeparture.clone().add(-2, 'minutes').toISOString(),
+      scheduledDepartureTime: oldDeparture.toISOString()
+    })
+
+    let updated = timetable.stops[1]
+    expect(updated.scheduledDepartureTime.isSame(oldDeparture)).to.be.true
+    expect(updated.scheduledArrivalTime.diff(oldDeparture, 'minutes')).to.equal(-2)
+    expect(timetable.changes.filter(change => change.type === 'stop-time-change')).to.have.length(0)
+  })
+
   it('Should handle a stop being served multiple times', () => {
     let timetable = LiveTimetable.fromDatabase(ccl0735)
 

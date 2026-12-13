@@ -714,21 +714,31 @@ export class LiveTimetable {
 
   #updateStop(matchingStop, stopData) {
     let existingSchTime = matchingStop.scheduledDepartureTime.toISOString()
+    let newArrivalTime = stopData.scheduledArrivalTime ? utils.parseTime(stopData.scheduledArrivalTime) : null
+
     if (stopData.scheduledDepartureTime && (existingSchTime !== stopData.scheduledDepartureTime)) {
-      // Move the scheduled arrival with the departure, keeping the dwell. A stored
-      // trip always has an explicit arrival, so without this a retime moved only
-      // departures and every later stop showed a fake Arr/Dep layover (X199, 12/12/26).
       let oldDeparture = matchingStop.scheduledDepartureTime
       let oldArrival = matchingStop.scheduledArrivalTime
       matchingStop.scheduledDepartureTime = stopData.scheduledDepartureTime
-      matchingStop.scheduledArrivalTime = stopData.scheduledArrivalTime
-        || oldArrival.add(matchingStop.scheduledDepartureTime.diff(oldDeparture))
+
+      // A stored trip always has an explicit arrival, so unless the update gives a new
+      // one, move it with the departure to keep the dwell. Otherwise a retime moved only
+      // departures and every later stop showed a fake Arr/Dep layover (X199, 12/12/26).
+      if (!newArrivalTime) {
+        matchingStop.scheduledArrivalTime = oldArrival.add(matchingStop.scheduledDepartureTime.diff(oldDeparture))
+      }
+
       this.addChange({
         type: 'stop-time-change',
         stopName: matchingStop.stopName,
         oldVal: existingSchTime,
         newVal: stopData.scheduledDepartureTime
       })
+    }
+
+    // An arrival given by the update always wins, with or without a new departure
+    if (newArrivalTime && !newArrivalTime.isSame(matchingStop.scheduledArrivalTime)) {
+      matchingStop.scheduledArrivalTime = newArrivalTime
     }
 
     if (stopData.estimatedDepartureTime) {
