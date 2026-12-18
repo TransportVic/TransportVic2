@@ -116,6 +116,23 @@ export default class Departures {
     return departureTime < this.getLiveTimetableCutoff()
   }
 
+  // Removes (in place) the scheduled trip matching each live trip
+  static removeMatchingScheduledTrips(scheduledTrips, liveTrips) {
+    for (let liveTrip of liveTrips) {
+      let matchingScheduled = scheduledTrips.findIndex(scheduled => {
+        if (typeof liveTrip.runID !== 'undefined' && liveTrip.runID === scheduled.runID) return true
+        if (typeof liveTrip.tripID !== 'undefined' && liveTrip.tripID === scheduled.tripID) return true
+        if (
+          liveTrip.origin === scheduled.origin && liveTrip.destination === scheduled.destination
+          && liveTrip.departureTime === scheduled.departureTime
+          && liveTrip.destinationArrivalTime === scheduled.destinationArrivalTime
+        ) return true
+      })
+
+      if (matchingScheduled !== -1) scheduledTrips.splice(matchingScheduled, 1)
+    }
+  }
+
   static async getCombinedDepartures(station, mode, db, {
     departureTime = null,
     timeframe = 120
@@ -128,23 +145,9 @@ export default class Departures {
     let scheduledTrips = useLive ? [] : await this.fetchScheduledTrips(station, mode, db, departureTime, timeframe) 
 
     if (!useLive && rawLiveTrips.length) {
-      for (let liveTrip of rawLiveTrips) {
-        let matchingScheduled = scheduledTrips.findIndex(scheduled => {
-          if (typeof liveTrip.runID !== 'undefined' && liveTrip.runID === scheduled.runID) return true
-          if (typeof liveTrip.tripID !== 'undefined' && liveTrip.tripID === scheduled.tripID) return true
-          if (
-            liveTrip.origin === scheduled.origin && liveTrip.destination === scheduled.destination
-            && liveTrip.departureTime === scheduled.departureTime
-            && liveTrip.destinationArrivalTime === scheduled.destinationArrivalTime
-          ) return true
-        })
-        // Always insert the live trip
-        liveTrips.push(liveTrip)
-
-        if (matchingScheduled !== -1) { // But if it matches, remove the original scheduled trip
-          scheduledTrips.splice(matchingScheduled, 1)
-        }
-      }
+      // Always insert the live trips, but remove the original scheduled trips they match
+      liveTrips.push(...rawLiveTrips)
+      this.removeMatchingScheduledTrips(scheduledTrips, rawLiveTrips)
     } else liveTrips = rawLiveTrips
 
     let departureEndTime = departureTime.clone().add(timeframe, 'minutes')
@@ -155,6 +158,8 @@ export default class Departures {
       let remainingMinutes = departureEndTime.diff(ptDayStart, 'minutes')
 
       let missingTrips = await this.fetchScheduledTrips(station, mode, db, ptDayStart, remainingMinutes)
+      // The live trips cover the full timeframe, so some of these could already have a live trip
+      this.removeMatchingScheduledTrips(missingTrips, rawLiveTrips)
       scheduledTrips.push(...missingTrips)
     }
 

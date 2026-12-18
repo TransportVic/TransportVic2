@@ -13,6 +13,7 @@ import studPark from './sample-data/stud-park.json' with { type: 'json' }
 import flindersStreet from './sample-data/flinders-street.json' with { type: 'json' }
 import alamein from './sample-data/alamein.json' with { type: 'json' }
 import { fetchLiveTrips, fetchScheduledTrips, getDepartures, getCombinedDepartures, shouldUseLiveDepartures } from '../../modules/departures/get-departures.mjs'
+import convertToLive from '../../modules/departures/sch-to-live.mjs'
 import utils from '../../utils.mjs'
 
 let clone = o => JSON.parse(JSON.stringify(o))
@@ -200,6 +201,28 @@ describe('The getCombinedDepartures function', () => {
       expect(scheduledTrips.length).to.equal(1)
       expect(scheduledTrips[0].stopTimings[0].departureTime).to.equal('03:18')
       expect(scheduledTrips[0]._live).to.not.exist
+    })
+
+    it('should not duplicate trips after the cutoff that already have a live trip', async () => {
+      const sch2418 = sampleSchMidnightNoDSTTrips.find(trip => trip.runID === '2418')
+      const live2418 = { ...convertToLive(clone(sch2418), utils.parseDate('20250330')), _live: true }
+
+      // Scheduled only trip departing 03:48
+      const sch2420 = { ...clone(sch2418), runID: '2420', tripID: '02-ALM--21-T3-2420', departureTime: '03:48', destinationArrivalTime: '04:00' }
+      for (const stop of sch2420.stopTimings) {
+        if (stop.arrivalTimeMinutes) stop.arrivalTimeMinutes += 30
+        if (stop.departureTimeMinutes) stop.departureTimeMinutes += 30
+      }
+
+      const testDB = new LokiDatabaseConnection()
+      testDB.connect()
+      await (await testDB.createCollection('gtfs timetables')).createDocuments([...clone(sampleSchMidnightNoDSTTrips), sch2420])
+      await (await testDB.createCollection('live timetables')).createDocuments([...clone(sampleLiveMidnightNoDSTTrips), live2418])
+
+      let { liveTrips, scheduledTrips } = await getCombinedDepartures(alamein, 'metro train', testDB, { departureTime: new Date('2025-03-29T14:10:00.000Z'), timeframe: 180 })
+
+      expect(liveTrips.map(trip => trip.runID)).to.have.members(['2412', '2416', '2418'])
+      expect(scheduledTrips.map(trip => trip.runID)).to.deep.equal(['2420'])
     })
     after(() => {
       utils.now = originalNow
